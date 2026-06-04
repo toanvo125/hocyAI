@@ -13,7 +13,7 @@ simulation  : Main ray-tracing simulation engine
 """
 
 from .source import XRaySource
-from .materials import Material, MaterialLibrary
+from .materials import Material, MaterialLibrary, MATERIAL_LABELS, LABEL_TO_MATERIAL
 from .phantom import Phantom, ChestPhantom, BonePhantom
 from .detector import Detector
 from .simulation import XRaySimulation
@@ -22,6 +22,8 @@ __all__ = [
     "XRaySource",
     "Material",
     "MaterialLibrary",
+    "MATERIAL_LABELS",
+    "LABEL_TO_MATERIAL",
     "Phantom",
     "ChestPhantom",
     "BonePhantom",

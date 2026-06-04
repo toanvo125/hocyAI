@@ -167,7 +167,7 @@ class XRaySource:
         spectrum = np.maximum(spectrum, 0.0)
 
         # --- Scale so integral = mAs ---
-        total = np.trapz(spectrum, energies)
+        total = np.trapezoid(spectrum, energies) if hasattr(np, "trapezoid") else np.trapz(spectrum, energies)
         if total > 0:
             spectrum = spectrum / total * self.mas
 
