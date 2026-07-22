@@ -1,203 +1,116 @@
-import React, { useState, useCallback, useMemo } from 'react';
-import BodySelector from './components/BodySelector.jsx';
-import ParameterPanel from './components/ParameterPanel.jsx';
-import ImageViewer from './components/ImageViewer.jsx';
-import ScoringPanel from './components/ScoringPanel.jsx';
-import RoomDiagram from './components/RoomDiagram.jsx';
-import { scoreTechnique, PROJECTIONS } from './data/projections.js';
+import React, { useState } from 'react';
+import Screen1_PatientForm from './screens/Screen1_PatientForm.jsx';
+import Screen2_Room3D from './screens/Screen2_Room3D.jsx';
+import Screen3_Parameters from './screens/Screen3_Parameters.jsx';
+import Screen4_ImageView from './screens/Screen4_ImageView.jsx';
+import Screen5_Evaluation from './screens/Screen5_Evaluation.jsx';
+import Screen6_Report from './screens/Screen6_Report.jsx';
+import { PROJECTIONS } from './data/projections.js';
+import { renderXray } from './utils/xrayRenderer.js';
 
+const DEFAULT_PATIENT = { name: '', dob: '', gender: 'Nam', id: '', doctorName: '', indication: '' };
 const DEFAULT_PARAMS = { kvp: 80, mas: 10, sid: 100, grid: false };
 
-function getDefaultParamsForProjection(projection) {
-  if (!projection) return DEFAULT_PARAMS;
-  return {
-    kvp: projection.optimalKvp.ideal,
-    mas: closestMas(projection.optimalMas.ideal),
-    sid: projection.optimalSid,
-    grid: projection.gridRequired,
-  };
-}
-
-const MAS_VALUES = [1, 2, 3, 5, 8, 10, 16, 20, 25, 32, 40, 50, 80, 100];
-
-function closestMas(ideal) {
-  return MAS_VALUES.reduce((prev, curr) =>
-    Math.abs(curr - ideal) < Math.abs(prev - ideal) ? curr : prev
-  );
-}
-
 export default function App() {
-  const [selectedProjection, setSelectedProjection] = useState(PROJECTIONS[0]);
-  const [params, setParams] = useState(getDefaultParamsForProjection(PROJECTIONS[0]));
-  const [imageDataUrl, setImageDataUrl] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [renderError, setRenderError] = useState(null);
+  const [screen, setScreen] = useState(1);
+  const [patient, setPatient] = useState(DEFAULT_PATIENT);
+  const [projectionId, setProjectionId] = useState(null);
+  const [params, setParams] = useState(DEFAULT_PARAMS);
+  const [xrayImageUrl, setXrayImageUrl] = useState(null);
+  const [scores, setScores] = useState(null);
+  const [exposing, setExposing] = useState(false);
 
-  // Real-time scoring updates as params change
-  const scoreResult = useMemo(() => {
-    if (!selectedProjection) return null;
-    return scoreTechnique(selectedProjection, params);
-  }, [selectedProjection, params]);
+  const projection = projectionId ? PROJECTIONS.find(p => p.id === projectionId) : null;
 
-  function handleSelectProjection(proj) {
-    setSelectedProjection(proj);
-    setParams(getDefaultParamsForProjection(proj));
-    setImageDataUrl(null);
-    setRenderError(null);
+  function goTo(n) { setScreen(n); }
+
+  function handleExpose() {
+    setExposing(true);
+    setTimeout(() => {
+      const url = renderXray(projection, params);
+      setXrayImageUrl(url);
+      setExposing(false);
+      setScreen(4);
+    }, 1800);
   }
 
-  async function handleShoot() {
-    if (!selectedProjection) return;
-    setLoading(true);
-    setRenderError(null);
-    setImageDataUrl(null);
-
-    try {
-      // Check if electronAPI is available (running inside Electron)
-      if (window.electronAPI) {
-        const result = await window.electronAPI.renderXray({
-          projection: selectedProjection.id,
-          kvp: params.kvp,
-          mas: params.mas,
-          sid: params.sid,
-          grid: params.grid,
-        });
-
-        if (result.success) {
-          setImageDataUrl(result.dataUrl);
-        } else {
-          setRenderError(result.error || 'Lỗi không xác định từ Python');
-        }
-      } else {
-        // Running in browser without Electron — show a demo fallback
-        await new Promise(r => setTimeout(r, 1200));
-        setRenderError('Chạy trong trình duyệt — cần Electron để gọi Python render. Chạy: npm start');
-      }
-    } catch (err) {
-      setRenderError(err.message);
-    } finally {
-      setLoading(false);
-    }
+  function handleRestart() {
+    setScreen(1);
+    setPatient(DEFAULT_PATIENT);
+    setProjectionId(null);
+    setParams(DEFAULT_PARAMS);
+    setXrayImageUrl(null);
+    setScores(null);
   }
 
-  return (
-    <div className="app">
-      {/* ── Sidebar ─────────────────────────────────────────────────── */}
-      <aside className="sidebar">
-        <div className="sidebar-logo">
-          <span className="logo-icon">🏥</span>
-          <h1>HocyAI X-Quang</h1>
-          <p>Mô phỏng kỹ thuật X-quang</p>
-        </div>
-        <BodySelector
-          selectedProjection={selectedProjection}
-          onSelectProjection={handleSelectProjection}
+  function handleRestartSame() {
+    setParams(DEFAULT_PARAMS);
+    setXrayImageUrl(null);
+    setScores(null);
+    setScreen(2);
+  }
+
+  switch (screen) {
+    case 1:
+      return (
+        <Screen1_PatientForm
+          patient={patient} setPatient={setPatient}
+          projection={projectionId} setProjection={setProjectionId}
+          onNext={() => goTo(2)}
         />
-      </aside>
-
-      {/* ── Main ────────────────────────────────────────────────────── */}
-      <div className="main">
-        {/* Header bar */}
-        <header className="main-header">
-          <div>
-            <h2>
-              {selectedProjection
-                ? selectedProjection.nameVN
-                : 'Chọn tư thế chụp'}
-            </h2>
-            {selectedProjection && (
-              <div className="projection-meta">
-                {selectedProjection.patientPosition}
-              </div>
-            )}
-          </div>
-
-          <button
-            className="shoot-btn"
-            onClick={handleShoot}
-            disabled={loading || !selectedProjection}
-          >
-            {loading ? (
-              <>
-                <span className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
-                Đang xử lý...
-              </>
-            ) : (
-              <>📸 Chụp X-quang</>
-            )}
-          </button>
-        </header>
-
-        {/* Content grid */}
-        {selectedProjection ? (
-          <div className="main-content">
-            {/* Left column */}
-            <div className="left-col">
-              {/* Top row: diagram + projection info */}
-              <div className="top-row">
-                {/* Room Diagram */}
-                <div className="panel">
-                  <div className="panel-title">🏗 Sơ đồ phòng chụp</div>
-                  <div className="room-diagram-wrap">
-                    <RoomDiagram projection={selectedProjection} />
-                  </div>
-                </div>
-
-                {/* Projection Info */}
-                <div className="panel proj-info-panel">
-                  <div className="panel-title">📋 Thông tin tư thế</div>
-                  <div className="proj-info-row">
-                    <span className="proj-info-label">Tư thế bệnh nhân</span>
-                    <span className="proj-info-val">{selectedProjection.patientPosition}</span>
-                  </div>
-                  <div className="proj-info-row">
-                    <span className="proj-info-label">Tia trung tâm</span>
-                    <span className="proj-info-val">{selectedProjection.centralRay}</span>
-                  </div>
-                  <div className="proj-info-row">
-                    <span className="proj-info-label">Giới hạn trường chiếu</span>
-                    <span className="proj-info-val">{selectedProjection.collimation}</span>
-                  </div>
-                  <div className="proj-info-row">
-                    <span className="proj-info-label">Cấu trúc giải phẫu</span>
-                    <div className="anatomy-chips">
-                      {selectedProjection.anatomy.map(a => (
-                        <span key={a} className="anatomy-chip">{a}</span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* X-ray image */}
-              <ImageViewer
-                imageDataUrl={imageDataUrl}
-                loading={loading}
-                error={renderError}
-              />
-            </div>
-
-            {/* Right column: Parameters */}
-            <ParameterPanel
-              params={params}
-              projection={selectedProjection}
-              onChange={setParams}
-            />
-
-            {/* Bottom row: Scoring (spans both columns) */}
-            <ScoringPanel scoreResult={scoreResult} />
-          </div>
-        ) : (
-          <div className="empty-state">
-            <span className="empty-icon">🩻</span>
-            <h3>Chọn tư thế chụp X-quang</h3>
-            <p>
-              Chọn phần cơ thể và tư thế từ menu bên trái để bắt đầu luyện tập
-              kỹ thuật X-quang.
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+      );
+    case 2:
+      return (
+        <Screen2_Room3D
+          projection={projection} patient={patient}
+          onBack={() => goTo(1)}
+          onNext={() => goTo(3)}
+        />
+      );
+    case 3:
+      return (
+        <Screen3_Parameters
+          projection={projection} patient={patient}
+          params={params} setParams={setParams}
+          onBack={() => goTo(2)}
+          onExpose={handleExpose}
+          exposing={exposing}
+        />
+      );
+    case 4:
+      return (
+        <Screen4_ImageView
+          projection={projection} patient={patient}
+          params={params}
+          xrayImageUrl={xrayImageUrl} setXrayImageUrl={setXrayImageUrl}
+          onBack={() => goTo(3)}
+          onNext={() => goTo(5)}
+        />
+      );
+    case 5:
+      return (
+        <Screen5_Evaluation
+          projection={projection} patient={patient}
+          params={params}
+          xrayImageUrl={xrayImageUrl}
+          scores={scores} setScores={setScores}
+          onBack={() => goTo(4)}
+          onNext={() => goTo(6)}
+          onRestart={handleRestart}
+        />
+      );
+    case 6:
+      return (
+        <Screen6_Report
+          projection={projection} patient={patient}
+          params={params}
+          xrayImageUrl={xrayImageUrl}
+          scores={scores}
+          onRestart={handleRestart}
+          onRestartSame={handleRestartSame}
+        />
+      );
+    default:
+      return null;
+  }
 }
